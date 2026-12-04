@@ -17,10 +17,12 @@ vi srr_accessions.txt
 ```
 4. Press i to enter insert mode, then paste the accessions on separate lines.
 ```bash
+cat << 'EOF' > srr_accessions.txt
 SRR10030210
 SRR12918257
 SRR31156059
 SRR989674
+EOF
 ```
 5. Press Esc, type :wq, and press Enter to save and exit.
 6. Display the file to confirm all four accessions are present.
@@ -39,18 +41,24 @@ vi download_sra.sh
 ```
 9. Press i, then paste the script.
 ```bash
+cat << 'EOF' > download_sra.sh
 #!/bin/bash
+set -euo pipefail
+
 mkdir -p sra-data
 
 while read -r SRR; do
-    prefetch "$SRR" -O "$PWD/$SRR"
+    [ -z "$SRR" ] && continue
+    prefetch "$SRR" -O "$PWD/sra-cache"
     fasterq-dump "$SRR" -e 8 --split-files -O sra-data/
 done < srr_accessions.txt
+EOF
 ```
 10. Press Esc, type :wq then press Enter. 
 11. Run the script from the project folder with the sra-tools environment active. The & starts it in the background of the current shell. Start it after you’re in the cluster session you’ll use for the download. Note: error > exit HPC > run using
 ```bash
-bash download_sra.sh &
+chmod +x download_sra.sh
+./download_sra.sh
 ```
 ### Download the reference genome (fasta) and gene annotation (GTF)
 1. Download the reference genome FASTA. This file contains the honey bee genome sequence. Using the same reference for both groups gives STAR a common sequence to map all four runs against. Decompress the downloaded file and name it reference.fasta
