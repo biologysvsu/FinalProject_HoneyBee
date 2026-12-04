@@ -63,14 +63,14 @@ chmod +x download_sra.sh
 ### Download the reference genome (fasta) and gene annotation (GTF)
 1. Download the reference genome FASTA. This file contains the honey bee genome sequence. Using the same reference for both groups gives STAR a common sequence to map all four runs against. Decompress the downloaded file and name it reference.fasta
 ```bash
-wget
-gunzip
+wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/003/254/395/GCF_003254395.2_Amel_HAv3.1/GCF_003254395.2_Amel_HAv3.1_genomic.fna.gz 
+gunzip GCF_003254395.2_Amel_HAv3.1_genomic.fna.gz 
 mv reference.fasta
 ```
 2. Download the gene annotation GTF. The GTF tells us where genes and exons are located in the reference genome. Use an annotation from the same genome assembly as the FASTA so the coordinates match. Decompress the file and name it annotation.gtf 
 ```bash
-wget
-gunzip
+wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/003/254/395/GCF_003254395.2_Amel_HAv3.1/GCF_003254395.2_Amel_HAv3.1_genomic.gtf.gz
+gunzip GCF_003254395.2_Amel_HAv3.1_genomic.gtf.gz 
 mv annotation.gtf
 ```
 ### Build the STAR genome index (3hr 16cpus RAM 50GB)
