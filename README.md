@@ -63,15 +63,15 @@ chmod +x download_sra.sh
 ### Download the reference genome (fasta) and gene annotation (GTF)
 1. Download the reference genome FASTA. This file contains the honey bee genome sequence. Using the same reference for both groups gives STAR a common sequence to map all four runs against. Decompress the downloaded file and name it reference.fasta
 ```bash
-wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/003/254/395/GCF_003254395.2_Amel_HAv3.1/GCF_003254395.2_Amel_HAv3.1_genomic.fna.gz 
-gunzip GCF_003254395.2_Amel_HAv3.1_genomic.fna.gz 
-mv reference.fasta
+wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/003/254/395/GCF_003254395.2_Amel_HAv3.1/GCF_003254395.2_Amel_HAv3.1_genomic.fna.gz
+gunzip GCF_003254395.2_Amel_HAv3.1_genomic.fna.gz
+mv GCF_003254395.2_Amel_HAv3.1_genomic.fna reference.fasta
 ```
 2. Download the gene annotation GTF. The GTF tells us where genes and exons are located in the reference genome. Use an annotation from the same genome assembly as the FASTA so the coordinates match. Decompress the file and name it annotation.gtf 
 ```bash
 wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/003/254/395/GCF_003254395.2_Amel_HAv3.1/GCF_003254395.2_Amel_HAv3.1_genomic.gtf.gz
-gunzip GCF_003254395.2_Amel_HAv3.1_genomic.gtf.gz 
-mv annotation.gtf
+gunzip GCF_003254395.2_Amel_HAv3.1_genomic.gtf.gz
+mv GCF_003254395.2_Amel_HAv3.1_genomic.gtf annotation.gtf
 ```
 ### Build the STAR genome index (3hr 16cpus RAM 50GB)
 1. Request another interactive session if the first one ended.
@@ -85,14 +85,18 @@ mkdir -p star_index
 ```
 3. Generate the genome index. STAR turns the reference sequence into a searchable index so it can quickly find where reads map. It also uses the GTF to identify known splice junctions, which helps it align reads that span two exons.
 ```bash
-STAR --runMode genomeGenerate
---runThreadN 48
---genomeDir star_index
---genomeFastaFiles reference.fasta
---sjdbGTFfile annotation.gtf
---sjdbOverhang 100
+STAR --runMode genomeGenerate \
+     --runThreadN 16 \
+     --genomeDir star_index \
+     --genomeFastaFiles reference.fasta \
+     --sjdbGTFfile annotation.gtf \
+     --sjdbOverhang 100
 ```
-4. After this step, the project folder should contain reference.fasta, annotation.gtf, and star_index/. The outline lists 16 CPUs and 50 GB RAM for indexing, while this command uses 48 threads. Confirm the actual allocation before running it and set --runThreadN to a value within the CPUs available.
+4. Make sure star_index is there and not empty.
+```bash
+ls -lh star_index
+```
+5. After this step, the project folder should contain reference.fasta, annotation.gtf, and star_index/. The outline lists 16 CPUs and 50 GB RAM for indexing, while this command uses 48 threads. Confirm the actual allocation before running it and set --runThreadN to a value within the CPUs available.
 ### Align reads using STAR
 STAR maps each RNA-seq run to the same indexed reference genome. Each command gives its outputs a run-specific prefix and requests a BAM file sorted by genomic position. This BAM records where the reads aligned and will be used for gene counting. Check the FASTQ inputs before running STAR. The commands below pass only the _1.fastq file for each run. If a run is paired-end, pass both its _1.fastq and _2.fastq files after --readFilesIn so STAR can align the mates together. If a run is single-end, use the actual filename produced by fasterq-dump.
 1. European honey bee
@@ -152,10 +156,6 @@ conda create --name bioinfo-env python=3.9 -y
 conda activate bioinfo-env 
 conda install -c bioconda star subread fastqc samtools -y
 conda deactivate
-```
-4. Make sure star_index is there and not empty.
-```bash
-ls -lh star_index
 ```
 ### Quantify gene expression 
 1. Install subread
@@ -277,4 +277,118 @@ ggsave("volcano_plot.png", plot=p,
 # 10. Save selected genes
 write.csv(label_genes, "top_genes.csv",
           row.names=FALSE)
+```
+Alternatively, here is an different script. Gene IDs not available to us would need to be replaced for the script to work properly. 
+```bash
+library(DESeq2)
+library(ggplot2)
+library(ggrepel)
+
+# 1. Load featureCounts output and remove annotation metadata columns (1:5)
+raw_df <- read.table("counts.txt", header = TRUE, row.names = 1,
+                     sep = "\t", check.names = FALSE)
+counts <- as.matrix(raw_df[, -(1:5)])
+stopifnot(ncol(counts) == 4)
+
+# 2. Define experimental conditions (2 European, 2 African)
+coldata <- data.frame(
+  condition = factor(c("eurobee", "eurobee", "afribee", "afribee"),
+                     levels = c("eurobee", "afribee")),
+  row.names = colnames(counts)
+)
+
+# 3. Run DESeq2 on raw integer counts
+dds <- DESeqDataSetFromMatrix(
+  countData = counts,
+  colData = coldata,
+  design = ~condition
+)
+dds <- DESeq(dds)
+res <- results(dds, contrast = c("condition", "afribee", "eurobee"))
+
+# Save full differential expression table
+res_df <- as.data.frame(res)
+res_df$Gene <- rownames(res_df)
+write.csv(res_df, "DESeq2_results.csv", row.names = FALSE)
+
+# 4. Classify DEGs for volcano plot
+res_clean <- res_df[!is.na(res_df$padj) & !is.na(res_df$log2FoldChange), ]
+res_clean$significance <- "Not Significant"
+res_clean$significance[res_clean$padj < 0.05 & res_clean$log2FoldChange > 1] <- "Upregulated"
+res_clean$significance[res_clean$padj < 0.05 & res_clean$log2FoldChange < -1] <- "Downregulated"
+
+print(table(res_clean$significance))
+
+up_genes <- head(res_clean[res_clean$significance == "Upregulated", ][
+  order(res_clean[res_clean$significance == "Upregulated", "padj"]), ], 5)
+down_genes <- head(res_clean[res_clean$significance == "Downregulated", ][
+  order(res_clean[res_clean$significance == "Downregulated", "padj"]), ], 5)
+label_genes <- rbind(up_genes, down_genes)
+
+p_volcano <- ggplot(res_clean, aes(x = log2FoldChange, y = -log10(padj),
+                                  color = significance)) +
+  geom_point(alpha = 0.6, size = 1.5) +
+  geom_text_repel(data = label_genes, aes(label = Gene),
+                  size = 3, max.overlaps = Inf) +
+  scale_color_manual(values = c(
+    "Not Significant" = "gray",
+    "Upregulated" = "red",
+    "Downregulated" = "blue"
+  )) +
+  theme_minimal() +
+  labs(title = "Differential Gene Expression (Afribee vs Eurobee)",
+       x = "Log2 Fold Change (Afribee vs Eurobee)",
+       y = "-Log10 Adjusted P-value") +
+  theme(legend.position = "top")
+
+ggsave("volcano_plot.png", plot = p_volcano, width = 8, height = 6, dpi = 300)
+write.csv(label_genes, "top_genes.csv", row.names = FALSE)
+
+# 5. Map target aggression genes to IDs present in rownames(dds)
+# Replace <...> placeholders with exact gene IDs found in rownames(dds) / annotation.gtf
+target_map <- data.frame(
+  Target = c("dpr4_ortholog", "drat", "GB53860", "inos", "cyp6g1_2_ortholog"),
+  FeatureID = c("LOC724823", "<DRAT_LOC_ID>", "GB53860", "<INOS_LOC_ID>", "<CYP6G1_2_LOC_ID>"),
+  stringsAsFactors = FALSE
+)
+
+matched_map <- target_map[target_map$FeatureID %in% rownames(dds), ]
+print(matched_map)
+stopifnot(nrow(matched_map) > 0)
+
+# 6. Extract DESeq2 normalized counts and build bar graph (Mean +/- SE)
+norm_counts <- counts(dds, normalized = TRUE)[matched_map$FeatureID, , drop = FALSE]
+
+plot_list <- lapply(seq_len(nrow(matched_map)), function(i) {
+  feat_id <- matched_map$FeatureID[i]
+  label_name <- paste0(matched_map$Target[i], " (", feat_id, ")")
+  vals <- as.numeric(norm_counts[feat_id, ])
+  conds <- as.character(coldata$condition)
+  agg <- aggregate(vals ~ conds, FUN = function(x) {
+    c(mean = mean(x), se = if (length(x) > 1) sd(x) / sqrt(length(x)) else 0)
+  })
+  data.frame(
+    GeneLabel = label_name,
+    condition = factor(agg$conds, levels = c("eurobee", "afribee")),
+    mean_expr = agg$vals[, "mean"],
+    se_expr = agg$vals[, "se"],
+    stringsAsFactors = FALSE
+  )
+})
+
+plot_df <- do.call(rbind, plot_list)
+
+p_bar <- ggplot(plot_df, aes(x = GeneLabel, y = mean_expr, fill = condition)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = pmax(0, mean_expr - se_expr),
+                    ymax = mean_expr + se_expr),
+                position = position_dodge(width = 0.8), width = 0.25) +
+  theme_minimal() +
+  labs(title = "Aggression-Associated Gene Expression in Honey Bees",
+       x = "Target Gene",
+       y = "DESeq2 Normalized Counts (Mean +/- SE)",
+       fill = "Group") +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+
+ggsave("aggression_genes_barplot.png", plot = p_bar, width = 9, height = 6, dpi = 300)
 ```
