@@ -168,7 +168,7 @@ conda activate bioinfo
 ```bash
 cd ..
 ```
-4. Run featureCounts (?)
+4. Run featureCounts
 ```bash
 featureCounts -T 8 -a annotation.gtf -o counts.txt \
 eurobee/eurobee_rep1_Aligned.sortedByCoord.out.bam \
